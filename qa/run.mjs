@@ -8,6 +8,7 @@ import { createRequire } from "node:module";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { createHash } from "node:crypto";
 import { checkTransfer } from "./transfer-check.mjs";
 import { checkSwStall } from "./sw-check.mjs";
 import { checkDepth } from "./depth-check.mjs";
@@ -19,6 +20,7 @@ const firstClose = async (q) => { if (await q.locator("#howto[open]").count()) a
 const G = createRequire(import.meta.url)(path.join(root, "data.js"));
 
 const PINS = "h1:0:5.2,hi1:1:5.7,b2:0:7.3.6,chunichi:1:2.0.1,ny2:1:5.6.2,harudoyo:0:2.3.1,d3:1:0.1.2,hi3:1:2.7.3;h1:1:7.5,hi1:1:6.4,doyo4:1:3.2.0,d2:1:7.2.3,hi3:2:2.3.4,moto4:0:1.2.3,sy2:0:1.5.4,tsuchinoe:0:3.1.2;b1:2:2.7,n1:3:3.2,ny1:0:1.5.2,n2:0:0.4.1,hi3:3:2.0.5,ny2:2:5.7.3,d3:2:0.3.2,b3:2:6.7.3"; // 過去の日の問題の印（変わったら過去の日の問題が変わった印。種類・言い方は足すだけでも変わる）
+const PINQ = "4465da14d30734fa"; // 過去の日の問題文・選び肢の並び・答え・2段目の印（sha256 の頭16字）
 // ---- 1. 問題の作り方（ブラウザを使わない）----
 // 雑節の表（ゲームとは別に書いた表。data.js の答えがこれと合うかを見る）
 // 出典：国立天文台 暦Wiki「季節/雑節とは？」（2026-12-01 に読んだ）
@@ -95,6 +97,10 @@ const SRC_RE = /^https:\/\/eco\.mtk\.nao\.ac\.jp\/koyomi\/wiki\/B5A8C0E12FBBA8C0
   // 1問目だけでなく、いくつかの日の5問と上級3問の全部（種類と言い方・選び肢の印）を見る（種類や言い方を足すと、全部の日の問題が変わるため。shigaisen-yomi #1 の CodeRabbit）
   const snap = ["2026-12-02", "2026-12-03", "2027-01-01"].map((d) => [...G.dailyTags(d), ...G.hardTags(d)].map((t) => { const P = G.make(t); return `${P.kind}:${P.v}`; }).join(",")).join(";");
   check("過去の日（2026-12-02・12-03・2027-01-01）の5問と上級3問が作ったときのまま（種類・言い方を足す・並べ替える・消すと変わる）", snap === PINS, snap);
+  // 表に出る問題文・選び肢の並び・答え・2段目も見る（言い回しだけを直しても印が変わらないため。CodeRabbit uruu-yomi #1・zassetsu-yomi #1）
+  const shown = ["2026-12-02", "2026-12-03", "2027-01-01"].map((d) => [...G.dailyTags(d), ...G.hardTags(d)].map((t) => { const P = G.make(t); return [P.q, P.opts.join("/"), P.ans, P.grp || ""].join("|"); }).join("\n")).join("\n");
+  const pinq = createHash("sha256").update(shown).digest("hex").slice(0, 16);
+  check("過去の日の5問と上級3問の問題文・選び肢の並び・答え・2段目が作ったときのまま", pinq === PINQ, pinq);
 }
 
 // ---- 2. ファイルの中身 ----
@@ -124,7 +130,7 @@ check("好きなだけ遊べる：チケット・回数の上限・🔒で開く
 check("README の URL のすぐ後ろに全角の字を続けない（Link check が URL の一部と読む）", !/https?:\/\/[\x21-\x7e]*[^\x00-\x7f]/.test(readme.replace(/\]\(https?:\/\/[^)\s]+\)/g, "").replace(/<https?:\/\/[^>\s]+>/g, "")));
 { const sw = readFileSync(path.join(root, "sw.js"), "utf8"), mf = JSON.parse(readFileSync(path.join(root, "manifest.webmanifest"), "utf8"));
   const shell = JSON.parse(sw.match(/SHELL = (\[[^\]]+\])/)[1]);
-  check("PWA：sw.js は画面のファイルを全部保存し（引き継ぎの transfer.js・深さの depth.js も）、取り直して保存し、外へ何も送らない", ["./index.html", "./data.js", "./transfer.js", "./depth.js", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png"].every((f) => shell.includes(f)) && /cache: "reload"/.test(sw) && !/https?:\/\//.test(sw.replace(/^\/\/.*$/gm, "")));
+  check("PWA：sw.js は画面のファイルを全部保存し（引き継ぎの transfer.js・transfer-qr.js・深さの depth.js も）、取り直して保存し、外へ何も送らない", ["./index.html", "./data.js", "./transfer.js", "./transfer-qr.js", "./depth.js", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png"].every((f) => shell.includes(f)) && /cache: "reload"/.test(sw) && !/https?:\/\//.test(sw.replace(/^\/\/.*$/gm, "")));
   { const st = await checkSwStall(sw); check("PWA：通信が止まっても4秒ほどで保存した画面に切り替わり、少しずつ届く受信は待ち、何も無ければ60秒で返す（shared-workflows template/qa/sw-check.mjs）", st.ok, JSON.stringify(st)); }
   check("PWA：manifest にアイコン2つと名前がある", mf.name === "雑節よみ" && mf.icons.length >= 2 && mf.start_url === "./"); }
 

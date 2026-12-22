@@ -44,6 +44,20 @@
   // part:pickN:begin（shared-workflows の template/parts/data/pickN.js の写し。ここでは直さない。node scripts/sync-template.mjs で写す）
   function pickN(R, a, n) { return shuffle(R, a).slice(0, n); }
   // part:pickN:end
+  // part:wrongByRank:begin（shared-workflows の template/parts/data/wrongByRank.js の写し。ここでは直さない。node scripts/sync-template.mjs で写す）
+  function wrongByRank(R, ans, pool, n) { const u = [...new Set(pool)].filter((v) => v !== ans), lo = u.filter((v) => v < ans), hi = u.filter((v) => v > ans); if (lo.length + hi.length < n) return pickN(R, u, n); const a = Math.max(0, n - hi.length), b = Math.min(n, lo.length), r = a + Math.floor(R() * (b - a + 1)); return [...pickN(R, lo, r), ...pickN(R, hi, n - r)]; }
+  // part:wrongByRank:end
+  // part:freshTag:begin（shared-workflows の template/parts/data/freshTag.js の写し。ここでは直さない。node scripts/sync-template.mjs で写す）
+  function freshTag(tag, from) { const m = /\|(\d{4}-\d\d-\d\d):/.exec(String(tag || "")); return !m || m[1] >= from; }
+  // part:freshTag:end
+  // 数の選び肢は、2026-12-24 以降の日と練習だけ「正解より小さい選び肢の数」をどれも同じ割合にする（正解がいつも大きさの真ん中、をなくす。過去の日の問題は変えない）
+  let FRESH = false;
+  const numOf = (o) => { const ms = String(o).replace(/(\d),(?=\d{3})/g, "$1").match(/-?\d+(?:\.\d+)?万?/g); return ms && ms.length === 1 ? parseFloat(ms[0]) * (ms[0].endsWith("万") ? 1e4 : 1) : NaN; };
+  function wrongOf(R, ans, ws, n) {
+    const u = [...new Set(ws)].filter((x) => x !== ans), byNum = new Map(u.map((x) => [numOf(x), x]));
+    if (!FRESH || typeof ans !== "string" || !Number.isFinite(numOf(ans)) || byNum.has(NaN) || byNum.size !== u.length || byNum.size < n || byNum.has(numOf(ans))) return pickN(R, ws, n);
+    return wrongByRank(R, numOf(ans), [...byNum.keys()], n).map((v) => byNum.get(v));
+  }
   const MEDIA = { kimari: "決め方", hiduke: "日付", setsumei: "雑節の説明", kokei: "太陽黄経", fact: "雑節の決まり" };
 
   // 言葉の選び肢：やさしいは3つ、ふつう・むずかしいは4つ。むずかしいはまぎらわしい相手（PAIR）を必ず入れる
@@ -66,13 +80,14 @@
   const Q = (c) => [`${c}。この雑節は？`, `「${c}」。どれ？`, `${c}。当てはまる雑節は？`, `${c}。何という？`];
 
   // 決まりの問題。ans：答え、ws：まちがいの選び肢の候補（やさしいは2つ、ほかは3つ使う）、sit：問いの言い方
-  function fact(sit, ans, ws) {
+  // more：数の選び肢で、正解が大きさの真ん中ばかりにならないよう足した候補（2026-12-24 以降の日と練習だけ使う。過去の日の問題は変えない）
+  function fact(sit, ans, ws, more = []) {
     return (R, lv) => {
-      const si = ri(R, 0, sit.length - 1), ds = pickN(R, ws, lv === 0 ? 2 : 3);
-      return { type: "fact", media: MEDIA.fact, q: sit[si], opts: shuffle(R, [ans, ...ds]), ans, rev: false, v: `${si}:${ds.map((d) => ws.indexOf(d)).join(".")}` };
+      const all = FRESH ? ws.concat(more) : ws, si = ri(R, 0, sit.length - 1), ds = wrongOf(R, ans, all, lv === 0 ? 2 : 3);
+      return { type: "fact", media: MEDIA.fact, q: sit[si], opts: shuffle(R, [ans, ...ds]), ans, rev: false, v: `${si}:${ds.map((d) => all.indexOf(d)).join(".")}` };
     };
   }
-  const F = (id, lv, name, look, key, why, sit, ans, ws) => ({ id, lv, a: -1, ans, grp: null, col: "fact", name, look, key, why, src: ["zassetsu"], make: fact(sit, ans, ws) });
+  const F = (id, lv, name, look, key, why, sit, ans, ws, more) => ({ id, lv, a: -1, ans, grp: null, col: "fact", name, look, key, why, src: ["zassetsu"], make: fact(sit, ans, ws, more) });
   const W = "暦Wiki「季節/雑節とは？」では、";
 
   const KINDS = [
@@ -106,7 +121,7 @@
       W + "彼岸は春分または秋分の前3日から後3日まで、計7日間としています。", Q("秋分の前3日から後3日までの7日間"), false),
     F("kikan", 1, "彼岸は7日間", "前3日と後3日に、真ん中の日を足します。", "彼岸は、春分・秋分の前3日から後3日までの7日間です。",
       W + "彼岸は春分または秋分の前3日から後3日まで、計7日間としています。",
-      ["彼岸は何日間？", "春の彼岸。あわせて何日ある？", "秋の彼岸の長さは？"], "7日間", ["3日間", "5日間", "10日間", "14日間"]),
+      ["彼岸は何日間？", "春の彼岸。あわせて何日ある？", "秋の彼岸の長さは？"], "7日間", ["3日間", "5日間", "10日間", "14日間"], ["1日間", "2日間", "21日間", "30日間"]),
     F("chunichi", 1, "彼岸の真ん中は中日", "真ん中の日です。", "彼岸の初日は「入り」、真ん中は「中日」、最後は「明け」です。",
       W + "彼岸の初日を彼岸の入り、真ん中を中日（春分・秋分）、最後を明けとしています。",
       ["彼岸の真ん中の日の呼び名は？", "春分の日は、彼岸の何という日？", "彼岸の7日間の、真ん中の日は？"], "中日", ["入り", "明け", "社日", "節分"]),
@@ -115,7 +130,7 @@
       ["彼岸の初日の呼び名は？", "彼岸の7日間の、さいしょの日は？", "彼岸が始まる日を何という？"], "彼岸の入り", ["彼岸の明け", "中日", "社日", "土用の入り"]),
     F("doyo4", 1, "土用は1年に4回", "立春・立夏・立秋・立冬の数です。", "土用は立春・立夏・立秋・立冬の前に1回ずつ、1年に4回あります。",
       W + "土用の入りは冬・春・夏・秋の4つがあり、立春・立夏・立秋・立冬の前の約18日間としています。",
-      ["土用は1年に何回ある？", "1年のうち、土用は何回来る？", "土用の回数は、1年に？"], "4回", ["1回", "2回", "12回", "24回"]),
+      ["土用は1年に何回ある？", "1年のうち、土用は何回来る？", "土用の回数は、1年に？"], "4回", ["1回", "2回", "12回", "24回"], ["3回", "6回", "8回", "36回"]),
     F("teigi", 1, "雑節は季節の目印", "二十四節気とはべつのものです。", "雑節は、二十四節気のほかに季節の目印をまとめた呼び名です。",
       W + "雑節を、二十四節気のほかにこよみで季節を示す目印をまとめた呼び名としています。",
       ["雑節とは、何のこと？", "「雑節」という呼び名が指すものは？", "雑節の説明として正しいのは？"], "季節を知らせる目印",
@@ -140,7 +155,7 @@
       ["入梅を太陽黄経80°で決めるようになったのは？", "今の入梅の決め方はいつから？", "入梅が太陽黄経80°になったのは、どの暦から？"], "明治9年暦から", ["明治元年の暦から", "大正元年の暦から", "昭和元年の暦から", "平成元年の暦から"]),
     F("doyo18", 2, "土用は約18日間", "2週間より少し長いです。", "土用は、立春・立夏・立秋・立冬の前の約18日間です。",
       W + "土用を立春・立夏・立秋・立冬の前の約18日間としています。",
-      ["土用は、およそ何日間？", "土用の長さは？", "1回の土用は、どれくらい続く？"], "約18日間", ["約3日間", "約7日間", "約30日間", "約88日間"]),
+      ["土用は、およそ何日間？", "土用の長さは？", "1回の土用は、どれくらい続く？"], "約18日間", ["約3日間", "約7日間", "約30日間", "約88日間"], ["約1日間", "約10日間", "約60日間", "約100日間"]),
     F("akidoyo", 2, "秋の土用は10月20日ごろ", "立冬の前です。", "土用の入りは冬1月17日・春4月17日・夏7月19日・秋10月20日ごろです。",
       W + "秋の土用の入りを太陽黄経207°（10月20日ごろ）としています。",
       ["秋の土用の入りは何月何日ごろ？", "秋の土用が始まるのはいつごろ？", "秋の土用の入りの日付は？"], "10月20日ごろ", ["1月17日ごろ", "4月17日ごろ", "7月19日ごろ", "9月1日ごろ"]),
@@ -152,7 +167,7 @@
       ["社日で使う「戊」の読みは？", "「戊の日」の戊は、どう読む？", "社日の決め方に出てくる戊の読み方は？"], "つちのえ", ["きのえ", "ひのえ", "かのえ", "みずのえ"]),
     F("moto4", 2, "節分はもとは4つ", "季節の始まりの数です。", "節分は、もとは立春・立夏・立秋・立冬の前日でした。",
       W + "節分は本来、立春・立夏・立秋・立冬の前日のことで、今は立春の前日だけが残るとしています。",
-      ["節分は、もとは1年に何回あった？", "本来の節分の数は、1年に？", "もともとの節分は、1年にいくつ？"], "4回", ["1回", "2回", "12回", "24回"]),
+      ["節分は、もとは1年に何回あった？", "本来の節分の数は、1年に？", "もともとの節分は、1年にいくつ？"], "4回", ["1回", "2回", "12回", "24回"], ["3回", "6回", "8回", "36回"]),
   ];
   const BY = Object.fromEntries(KINDS.map((k) => [k.id, k]));
   const kindsOf = (lv) => KINDS.filter((k) => k.lv === lv).map((k) => k.id);
@@ -168,6 +183,7 @@
   function make(tag) {
     const [kind] = String(tag).split("|"), k = Object.prototype.hasOwnProperty.call(BY, kind) ? BY[kind] : null;
     if (!k) return null;
+    FRESH = freshTag(tag, "2026-12-24");
     const p = k.make(rng(seedOf(tag)), k.lv);
     return { tag, kind, lv: k.lv, name: k.name, look: k.look, key: k.key, why: k.why, grp: k.grp, gwhy: k.grp ? GRP_WHY[k.grp] : "", src: k.src.map((s) => SRC[s]), ...p };
   }

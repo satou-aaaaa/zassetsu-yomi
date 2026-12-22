@@ -19,8 +19,8 @@ const check = (name, ok, detail = "") => results.push({ name, ok: !!ok, detail: 
 const firstClose = async (q) => { if (await q.locator("#howto[open]").count()) await q.click("#howto-ok"); if (await q.evaluate(() => !!(window.Core && Core.coach && Core.coach.active()))) { await q.evaluate(() => { Core.coach.leave(); scrollTo(0, 0); }); await q.waitForTimeout(100); } }; // はじめての練習の吹き出しをやめてホームへ（sync-template の migrateFirstQa が足した）
 const G = createRequire(import.meta.url)(path.join(root, "data.js"));
 
-const PINS = "h1:0:5.2,hi1:1:5.7,b2:0:7.3.6,chunichi:1:2.0.1,ny2:1:5.6.2,harudoyo:0:2.3.1,d3:1:0.1.2,hi3:1:2.7.3;h1:1:7.5,hi1:1:6.4,doyo4:1:3.2.0,d2:1:7.2.3,hi3:2:2.3.4,moto4:0:1.2.3,sy2:0:1.5.4,tsuchinoe:0:3.1.2;b1:2:2.7,n1:3:3.2,ny1:0:1.5.2,n2:0:0.4.1,hi3:3:2.0.5,ny2:2:5.7.3,d3:2:0.3.2,b3:2:6.7.3"; // 過去の日の問題の印（変わったら過去の日の問題が変わった印。種類・言い方は足すだけでも変わる）
-const PINQ = "4465da14d30734fa"; // 過去の日の問題文・選び肢の並び・答え・2段目の印（sha256 の頭16字）
+const PINS = "h1:0:5.2,hi1:1:5.7,b2:0:7.3.6,chunichi:1:2.0.1,ny2:1:5.6.2,harudoyo:0:2.3.1,d3:1:0.1.2,hi3:1:2.7.3;h1:1:7.5,hi1:1:6.4,doyo4:1:3.2.0,d2:1:7.2.3,hi3:2:2.3.4,moto4:0:1.2.3,sy2:0:1.5.4,tsuchinoe:0:3.1.2;h1:3:7.2,d1:1:3.0,h2:2:2.4.7,doyo4:1:3.0.1,moto4:0:1.2.3,ny2:0:5.0.2,meiji9:0:0.3.2,sy2:0:1.7.3"; // 過去の日の問題の印（変わったら過去の日の問題が変わった印。種類・言い方は足すだけでも変わる）
+const PINQ = "2dfde963d8978efa"; // 過去の日の問題文・選び肢の並び・答え・2段目の印（sha256 の頭16字）
 // ---- 1. 問題の作り方（ブラウザを使わない）----
 // 雑節の表（ゲームとは別に書いた表。data.js の答えがこれと合うかを見る）
 // 出典：国立天文台 暦Wiki「季節/雑節とは？」（2026-12-01 に読んだ）
@@ -95,10 +95,23 @@ const SRC_RE = /^https:\/\/eco\.mtk\.nao\.ac\.jp\/koyomi\/wiki\/B5A8C0E12FBBA8C0
   check("2か月のうちに31種類が全部出る・前の日と同じ組の日が少ない", cover.size === 31 && sameAsPrev < 20, `${cover.size}種類・前の日と同じ ${sameAsPrev}日`);
   // 過去の日の問題が変わらない（data.js を直したときの見張り。値は 2026-12-02 に作ったもの）
   // 1問目だけでなく、いくつかの日の5問と上級3問の全部（種類と言い方・選び肢の印）を見る（種類や言い方を足すと、全部の日の問題が変わるため。shigaisen-yomi #1 の CodeRabbit）
-  const snap = ["2026-12-02", "2026-12-03", "2027-01-01"].map((d) => [...G.dailyTags(d), ...G.hardTags(d)].map((t) => { const P = G.make(t); return `${P.kind}:${P.v}`; }).join(",")).join(";");
-  check("過去の日（2026-12-02・12-03・2027-01-01）の5問と上級3問が作ったときのまま（種類・言い方を足す・並べ替える・消すと変わる）", snap === PINS, snap);
+  const snap = ["2026-12-02", "2026-12-03", "2026-12-23"].map((d) => [...G.dailyTags(d), ...G.hardTags(d)].map((t) => { const P = G.make(t); return `${P.kind}:${P.v}`; }).join(",")).join(";");
+  check("過去の日（2026-12-02・12-03・2026-12-23）の5問と上級3問が作ったときのまま（種類・言い方を足す・並べ替える・消すと変わる）", snap === PINS, snap);
+  // 上級が前の日の上級と同じ種類にならない（2026-12-24 から hardPick で回して選ぶ。それまでの日は作ったときのまま。2026-12-22 に上級の4〜6割が前の日と同じ種類だったのを直した。shared-workflows incidents/2026-12-22-hard-kinds-repeat.md）
+  {
+    const FROM = Date.parse("2026-12-24"); let rep = 0, tot = 0, prevK = null; const bad2 = [], seen = new Set();
+    for (let i = -1; i < 365 * 3; i++) {
+      const d = new Date(FROM + i * 864e5).toISOString().slice(0, 10), hk = G.hardTags(d).map((t) => t.split("|")[0]), dk = G.dailyTags(d)[4].split("|")[0];
+      if (hk.length !== 3 || new Set(hk).size !== 3 || hk.includes(dk)) bad2.push(d);
+      if (i >= 0 && prevK) for (const k of hk) { tot++; if (prevK.includes(k)) rep++; }
+      if (i >= 0 && i < 60) { hk.forEach((k) => seen.add(k)); seen.add(dk); }
+      prevK = hk;
+    }
+    check("上級は前の日の上級と同じ種類が15%以下（今日のむずかしいとも別）", rep / tot <= 0.15 && bad2.length === 0, `${(100 * rep / tot).toFixed(1)}%・${bad2.slice(0, 3).join(",")}`);
+    check("上級を回して選んでも、2か月のうちにむずかしい種類が全部出る", G.kindsOf(2).every((k) => seen.has(k)), [...seen].join());
+  }
   // 表に出る問題文・選び肢の並び・答え・2段目も見る（言い回しだけを直しても印が変わらないため。CodeRabbit uruu-yomi #1・zassetsu-yomi #1）
-  const shown = ["2026-12-02", "2026-12-03", "2027-01-01"].map((d) => [...G.dailyTags(d), ...G.hardTags(d)].map((t) => { const P = G.make(t); return [P.q, P.opts.join("/"), P.ans, P.grp || ""].join("|"); }).join("\n")).join("\n");
+  const shown = ["2026-12-02", "2026-12-03", "2026-12-23"].map((d) => [...G.dailyTags(d), ...G.hardTags(d)].map((t) => { const P = G.make(t); return [P.q, P.opts.join("/"), P.ans, P.grp || ""].join("|"); }).join("\n")).join("\n");
   const pinq = createHash("sha256").update(shown).digest("hex").slice(0, 16);
   check("過去の日の5問と上級3問の問題文・選び肢の並び・答え・2段目が作ったときのまま", pinq === PINQ, pinq);
 }
